@@ -13,7 +13,7 @@
 const dbConfig = {
   // Keep "sqlite" in the online preview (there is no MySQL server here).
   // After downloading to your PC with XAMPP running, change this to "mysql".
-  driver: "sqlite",
+  driver: "mysql",
 
   mysql: {
     host: "127.0.0.1",
