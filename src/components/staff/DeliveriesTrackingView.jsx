@@ -7,18 +7,21 @@ const DeliveriesTrackingView = ({
   const [deliveries, setDeliveries] = useState([]);
   const [unscheduledOrders, setUnscheduledOrders] = useState([]);
   const [roster, setRoster] = useState([]);
+  const [drivers, setDrivers] = useState([]);
   const [statusFilter, setStatusFilter] = useState("All");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [orderId, setOrderId] = useState("");
   const [personnel, setPersonnel] = useState("");
+  const [customPersonnelMode, setCustomPersonnelMode] = useState(false);
   const [schedule, setSchedule] = useState(
     new Date(Date.now() + 3600 * 1e3).toISOString().slice(0, 16)
   );
   const [notes, setNotes] = useState("");
   const [reschedTarget, setReschedTarget] = useState(null);
   const [reschedPersonnel, setReschedPersonnel] = useState("");
+  const [customReschedMode, setCustomReschedMode] = useState(false);
   const [reschedTime, setReschedTime] = useState("");
   const [reschedNotes, setReschedNotes] = useState("");
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -43,10 +46,17 @@ const DeliveriesTrackingView = ({
       apiFetch("/api/deliveries"),
       apiFetch("/api/orders")
     ]);
+    const loadedDrivers = Array.isArray(delRes.drivers) ? delRes.drivers : [];
+    const loadedRoster = Array.isArray(delRes.personnelRoster) ? delRes.personnelRoster : [];
     setDeliveries(delRes.deliveries);
-    setRoster(delRes.personnelRoster);
-    if (delRes.personnelRoster.length > 0 && !personnel) {
-      setPersonnel(delRes.personnelRoster[0]);
+    setDrivers(loadedDrivers);
+    setRoster(loadedRoster);
+    if (!personnel) {
+      if (loadedDrivers.length > 0) {
+        setPersonnel(loadedDrivers[0].name);
+      } else if (loadedRoster.length > 0) {
+        setPersonnel(loadedRoster[0]);
+      }
     }
     const activeDeliveryOrderIds = new Set(
       delRes.deliveries.filter((d) => d.status !== "Cancelled").map((d) => d.order_id)
@@ -220,20 +230,62 @@ const DeliveriesTrackingView = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Assigned Personnel
+                Delivery Rider / Personnel
               </label>
-              <input
-    type="text"
-    list="delivery-personnel-options"
-    required
-    value={personnel}
-    onChange={(e) => setPersonnel(e.target.value)}
-    placeholder="Enter driver / personnel name"
-    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-  />
-              <datalist id="delivery-personnel-options">
-                {roster.map((r) => <option key={r} value={r} />)}
-              </datalist>
+              {(() => {
+                const driverNames = new Set(drivers.map((drv) => drv.name));
+                const otherRoster = roster.filter((r) => !driverNames.has(r));
+                return (
+                  <div className="space-y-2">
+                    <select
+                      required={!customPersonnelMode}
+                      value={customPersonnelMode ? "__custom__" : personnel}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__custom__") {
+                          setCustomPersonnelMode(true);
+                          setPersonnel("");
+                        } else {
+                          setCustomPersonnelMode(false);
+                          setPersonnel(val);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    >
+                      <option value="">-- Select Delivery Rider --</option>
+                      {drivers.length > 0 && (
+                        <optgroup label="Delivery Riders (Driver Accounts)">
+                          {drivers.map((drv) => (
+                            <option key={drv.id} value={drv.name}>
+                              {drv.name}{drv.phone ? ` (${drv.phone})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherRoster.length > 0 && (
+                        <optgroup label="Staff / Previous Personnel">
+                          {otherRoster.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="__custom__">+ Enter custom rider name...</option>
+                    </select>
+                    {customPersonnelMode && (
+                      <input
+                        type="text"
+                        required
+                        value={personnel}
+                        onChange={(e) => setPersonnel(e.target.value)}
+                        placeholder="Type delivery rider name"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -383,8 +435,11 @@ const DeliveriesTrackingView = ({
                     <button
       type="button"
       onClick={() => {
+        const currentAssigned = d.assigned_personnel && d.assigned_personnel !== "Unassigned" ? d.assigned_personnel : "";
+        const inList = !currentAssigned || drivers.some((drv) => drv.name === currentAssigned) || roster.includes(currentAssigned);
         setReschedTarget(d);
-        setReschedPersonnel(d.assigned_personnel);
+        setReschedPersonnel(currentAssigned);
+        setCustomReschedMode(!inList && Boolean(currentAssigned));
         setReschedTime(d.scheduled_datetime.slice(0, 16));
         setReschedNotes(d.notes || "");
       }}
@@ -426,15 +481,60 @@ const DeliveriesTrackingView = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Delivery Personnel
               </label>
-              <input
-    type="text"
-    list="delivery-personnel-options"
-    required
-    value={reschedPersonnel}
-    onChange={(e) => setReschedPersonnel(e.target.value)}
-    placeholder="Enter driver / personnel name"
-    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-  />
+              {(() => {
+                const driverNames = new Set(drivers.map((drv) => drv.name));
+                const otherRoster = roster.filter((r) => !driverNames.has(r));
+                return (
+                  <div className="space-y-2">
+                    <select
+                      required={!customReschedMode}
+                      value={customReschedMode ? "__custom__" : reschedPersonnel}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__custom__") {
+                          setCustomReschedMode(true);
+                          setReschedPersonnel("");
+                        } else {
+                          setCustomReschedMode(false);
+                          setReschedPersonnel(val);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    >
+                      <option value="">-- Select Delivery Rider --</option>
+                      {drivers.length > 0 && (
+                        <optgroup label="Delivery Riders (Driver Accounts)">
+                          {drivers.map((drv) => (
+                            <option key={drv.id} value={drv.name}>
+                              {drv.name}{drv.phone ? ` (${drv.phone})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherRoster.length > 0 && (
+                        <optgroup label="Staff / Previous Personnel">
+                          {otherRoster.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="__custom__">+ Enter custom rider name...</option>
+                    </select>
+                    {customReschedMode && (
+                      <input
+                        type="text"
+                        required
+                        value={reschedPersonnel}
+                        onChange={(e) => setReschedPersonnel(e.target.value)}
+                        placeholder="Type delivery rider name"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">

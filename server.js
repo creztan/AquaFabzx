@@ -139,11 +139,17 @@ async function getStationInfo() {
   };
 }
 
+async function getDeliveryDrivers() {
+  return db.all(
+    "SELECT id, name, username, phone FROM users WHERE status = 'active' AND role = 'Driver' AND TRIM(COALESCE(name, '')) != '' ORDER BY name ASC"
+  );
+}
+
 async function getDeliveryPersonnelRoster() {
   const [driverRows, staffRows, orderRows] = await Promise.all([
     db.all("SELECT DISTINCT name FROM users WHERE status = 'active' AND role = 'Driver' AND TRIM(COALESCE(name, '')) != '' ORDER BY name ASC"),
     db.all("SELECT DISTINCT name FROM users WHERE status = 'active' AND role = 'Staff' AND TRIM(COALESCE(name, '')) != '' ORDER BY name ASC"),
-    db.all("SELECT DISTINCT assigned_personnel as name FROM orders WHERE TRIM(COALESCE(assigned_personnel, '')) != '' ORDER BY assigned_personnel ASC")
+    db.all("SELECT DISTINCT assigned_personnel as name FROM orders WHERE TRIM(COALESCE(assigned_personnel, '')) != '' AND LOWER(TRIM(assigned_personnel)) != 'unassigned' ORDER BY assigned_personnel ASC")
   ]);
   const names = new Set();
   for (const r of [...driverRows, ...staffRows, ...orderRows]) {
@@ -155,7 +161,8 @@ async function getDeliveryPersonnelRoster() {
 app.get("/api/station", asyncHandler(async (_req, res) => {
   res.json({
     station: await getStationInfo(),
-    deliveryPersonnel: await getDeliveryPersonnelRoster()
+    deliveryPersonnel: await getDeliveryPersonnelRoster(),
+    drivers: await getDeliveryDrivers()
   });
 }));
 
@@ -2137,7 +2144,11 @@ app.get("/api/deliveries", requireAuth, asyncHandler(async (_req, res) => {
     })
   );
 
-  res.json({ deliveries, personnelRoster: await getDeliveryPersonnelRoster() });
+  res.json({
+    deliveries,
+    personnelRoster: await getDeliveryPersonnelRoster(),
+    drivers: await getDeliveryDrivers()
+  });
 }));
 
 app.post("/api/deliveries", requireAuth, requireStaff, asyncHandler(async (req, res) => {
